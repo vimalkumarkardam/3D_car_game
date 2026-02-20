@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Realistic 3D Racing</title>
+<style>
+body{margin:0;overflow:hidden;background:black;font-family:sans-serif;}
+canvas{display:block;}
+.ui{
+ position:fixed;
+ bottom:20px;
+ width:100%;
+ display:flex;
+ justify-content:space-between;
+ padding:0 20px;
+}
+.btn{
+ width:70px;
+ height:70px;
+ border-radius:50%;
+ border:none;
+ background:rgba(255,255,255,0.15);
+ backdrop-filter:blur(6px);
+ color:white;
+ font-size:22px;
+}
+#topUI{
+ position:fixed;
+ top:20px;
+ right:20px;
+}
+</style>
+</head>
+<body>
+
+<div id="topUI">
+ <button class="btn" id="toggle">🌙</button>
+</div>
+
+<div class="ui">
+ <div>
+   <button class="btn" id="left">⬅️</button>
+   <button class="btn" id="right">➡️</button>
+ </div>
+ <div>
+   <button class="btn" id="gas">⛽</button>
+   <button class="btn" id="brake">🛑</button>
+ </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/examples/js/postprocessing/EffectComposer.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/examples/js/postprocessing/RenderPass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
+
+<script>
+let scene = new THREE.Scene();
+let camera = new THREE.PerspectiveCamera(70,window.innerWidth/window.innerHeight,0.1,1000);
+camera.position.set(0,3,6);
+
+let renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(window.innerWidth,window.innerHeight);
+document.body.appendChild(renderer.domElement);
+
+// SKYBOX
+const loader = new THREE.CubeTextureLoader();
+const daySky = loader.load([
+ 'px.jpg','nx.jpg',
+ 'py.jpg','ny.jpg',
+ 'pz.jpg','nz.jpg'
+]);
+scene.background = daySky;
+
+// LIGHT
+let dirLight = new THREE.DirectionalLight(0xffffff,1);
+dirLight.position.set(5,10,7);
+scene.add(dirLight);
+scene.add(new THREE.AmbientLight(0xffffff,0.4));
+
+// ROAD
+let roadGeo = new THREE.BoxGeometry(6,0.1,500);
+let roadMat = new THREE.MeshStandardMaterial({color:0x222222});
+let road = new THREE.Mesh(roadGeo,roadMat);
+road.position.z = -200;
+scene.add(road);
+
+// LOAD CAR MODEL
+let car;
+let gltfLoader = new THREE.GLTFLoader();
+gltfLoader.load("car.glb", function(gltf){
+  car = gltf.scene;
+  car.scale.set(1,1,1);
+  car.position.y = 0.2;
+  scene.add(car);
+});
+
+// TRAFFIC AI CARS
+let trafficCars=[];
+for(let i=0;i<5;i++){
+ let geo = new THREE.BoxGeometry(1,0.5,2);
+ let mat = new THREE.MeshStandardMaterial({color:0x0000ff});
+ let tCar = new THREE.Mesh(geo,mat);
+ tCar.position.set((Math.random()*4)-2,0.5,-50-(i*40));
+ scene.add(tCar);
+ trafficCars.push(tCar);
+}
+
+// POST PROCESS (Motion Blur feel via Bloom)
+const composer = new THREE.EffectComposer(renderer);
+composer.addPass(new THREE.RenderPass(scene,camera));
+const bloom = new THREE.UnrealBloomPass(
+ new THREE.Vector2(window.innerWidth,window.innerHeight),
+ 0.8,0.4,0.85
+);
+composer.addPass(bloom);
+
+// CONTROLS
+let speed=0;
+let left=false,right=false,gas=false,brake=false;
+let isNight=false;
+
+function press(id,variable){
+ document.getElementById(id).ontouchstart=()=>variable.value=true;
+ document.getElementById(id).ontouchend=()=>variable.value=false;
+}
+press("left",{get value(){return left},set value(v){left=v}});
+press("right",{get value(){return right},set value(v){right=v}});
+press("gas",{get value(){return gas},set value(v){gas=v}});
+press("brake",{get value(){return brake},set value(v){brake=v}});
+
+// DAY NIGHT
+document.getElementById("toggle").onclick=()=>{
+ if(isNight){
+   scene.background = daySky;
+   dirLight.intensity=1;
+ }else{
+   scene.background = new THREE.Color(0x000011);
+   dirLight.intensity=0.2;
+ }
+ isNight=!isNight;
+};
+
+// ANIMATE
+function animate(){
+ requestAnimationFrame(animate);
+
+ if(gas) speed+=0.02;
+ if(brake) speed-=0.03;
+ speed*=0.98;
+
+ if(car){
+   car.position.z -= speed;
+   if(left) car.position.x -=0.05;
+   if(right) car.position.x +=0.05;
+ }
+
+ // SMART TRAFFIC AI
+ trafficCars.forEach(t=>{
+   t.position.z += speed*0.8;
+
+   let distance = car ? Math.abs(car.position.z - t.position.z) : 999;
+   if(distance<10){
+     t.position.x = (Math.random()*4)-2; // lane change
+   }
+
+   if(t.position.z > camera.position.z+10){
+     t.position.z = car.position.z -100;
+   }
+ });
+
+ composer.render();
+}
+
+animate();
+</script>
+</body>
+</html>
